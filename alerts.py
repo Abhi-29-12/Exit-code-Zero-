@@ -119,6 +119,7 @@ def build_dashboard_state(
                 "origin": truck["origin"],
                 "destination": truck["destination"],
                 "progress": round(float(truck["progress"]), 1),
+                "speed_pct_per_sec": round(float(truck["speed_pct_per_sec"]), 2),
                 "alert": truck_alert,
                 "last_seq": truck["last_seq"],
                 "since_update_sec": round(max(0.0, now - float(truck["last_update_at"])), 1),

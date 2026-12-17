@@ -19,8 +19,12 @@ GENESIS_HASH = "0" * 64
 
 def get_connection(db_path: str | None = None) -> sqlite3.Connection:
     """Open a SQLite connection with row access by column name."""
-    conn = sqlite3.connect(db_path or DB_PATH, check_same_thread=False)
+    target = db_path or DB_PATH
+    conn = sqlite3.connect(target, check_same_thread=False)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=5000")
+    if target != ":memory:":
+        conn.execute("PRAGMA journal_mode=WAL")
     return conn
 
 
@@ -328,35 +332,6 @@ def record_delivery(
                 entry_hash,
             ),
         )
-
-        last_row = conn.execute(
-            "SELECT entry_hash FROM ledger ORDER BY id DESC LIMIT 1"
-        ).fetchone()
-        ledger_prev = last_row["entry_hash"] if last_row else GENESIS_HASH
-        ledger_hash = compute_entry_hash(
-            seq,
-            truck_id,
-            progress,
-            timestamp,
-            sign_update(truck_id, seq, progress, timestamp),
-            ledger_prev,
-        )
-        conn.execute(
-            """
-            INSERT INTO ledger (
-                seq, truck_id, progress, timestamp, signature, prev_hash, entry_hash
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                seq,
-                truck_id,
-                progress,
-                timestamp,
-                sign_update(truck_id, seq, progress, timestamp),
-                ledger_prev,
-                ledger_hash,
-            ),
-        )
         conn.commit()
         return True, 200, "Signed proof of delivery recorded"
     finally:
@@ -484,11 +459,11 @@ def verify_ledger(db_path: str | None = None) -> dict:
     try:
         rows = conn.execute("SELECT * FROM ledger ORDER BY id ASC").fetchall()
         expected_prev = GENESIS_HASH
-        for row in rows:
+        for idx, row in enumerate(rows, start=1):
             if row["prev_hash"] != expected_prev:
                 return {
                     "intact": False,
-                    "checked_entries": row["id"],
+                    "checked_entries": idx,
                     "total_entries": len(rows),
                     "broken_id": row["id"],
                     "message": f"Broken chain link at ledger entry #{row['id']}",
@@ -504,7 +479,7 @@ def verify_ledger(db_path: str | None = None) -> dict:
             if not hmac.compare_digest(recomputed, row["entry_hash"]):
                 return {
                     "intact": False,
-                    "checked_entries": row["id"],
+                    "checked_entries": idx,
                     "total_entries": len(rows),
                     "broken_id": row["id"],
                     "message": f"Tampered record detected at ledger entry #{row['id']} ({row['truck_id']})",
@@ -518,7 +493,7 @@ def verify_ledger(db_path: str | None = None) -> dict:
             ):
                 return {
                     "intact": False,
-                    "checked_entries": row["id"],
+                    "checked_entries": idx,
                     "total_entries": len(rows),
                     "broken_id": row["id"],
                     "message": f"Invalid truck signature at ledger entry #{row['id']} ({row['truck_id']})",
@@ -544,11 +519,11 @@ def verify_delivery_chain(db_path: str | None = None) -> dict:
             "SELECT * FROM deliveries ORDER BY id ASC"
         ).fetchall()
         expected_prev = GENESIS_HASH
-        for row in rows:
+        for idx, row in enumerate(rows, start=1):
             if row["prev_hash"] != expected_prev:
                 return {
                     "intact": False,
-                    "checked_entries": row["id"],
+                    "checked_entries": idx,
                     "total_entries": len(rows),
                     "broken_id": row["id"],
                     "message": f"Broken POD chain link at entry #{row['id']}",
@@ -566,7 +541,7 @@ def verify_delivery_chain(db_path: str | None = None) -> dict:
             if not hmac.compare_digest(recomputed, row["entry_hash"]):
                 return {
                     "intact": False,
-                    "checked_entries": row["id"],
+                    "checked_entries": idx,
                     "total_entries": len(rows),
                     "broken_id": row["id"],
                     "message": f"Tampered POD detected at entry #{row['id']}",
@@ -582,7 +557,7 @@ def verify_delivery_chain(db_path: str | None = None) -> dict:
             ):
                 return {
                     "intact": False,
-                    "checked_entries": row["id"],
+                    "checked_entries": idx,
                     "total_entries": len(rows),
                     "broken_id": row["id"],
                     "message": f"Invalid POD signature at entry #{row['id']}",

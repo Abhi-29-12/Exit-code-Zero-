@@ -56,50 +56,127 @@ function svgEl(tag, attrs = {}) {
   return el;
 }
 
+let latestTrucks = [];
+let lastSnapshotAt = performance.now();
+let rafRunning = false;
+
+function buildTruckGroup(truck, tx, ty, displayProgress) {
+  const color = ALERT_COLORS[truck.alert] || "#334155";
+  const g = svgEl("g", {
+    transform: `translate(${tx}, ${ty})`,
+    "data-truck-id": truck.id,
+  });
+
+  if (truck.alert === "SILENT" || truck.alert === "STALLED") {
+    g.appendChild(
+      svgEl("circle", {
+        cx: 0,
+        cy: 0,
+        r: 18,
+        fill: "none",
+        stroke: color,
+        "stroke-width": 2.5,
+        class: "truck-pulse",
+      })
+    );
+  }
+
+  g.appendChild(
+    svgEl("rect", {
+      x: -14,
+      y: -10,
+      width: 28,
+      height: 20,
+      rx: 5,
+      fill: color,
+      stroke: "#ffffff",
+      "stroke-width": 2,
+    })
+  );
+  const tLabel = svgEl("text", {
+    x: 0,
+    y: -14,
+    "text-anchor": "middle",
+    class: "truck-label",
+  });
+  tLabel.textContent = `${truck.id} (${displayProgress.toFixed(1)}%)`;
+  g.appendChild(tLabel);
+  return g;
+}
+
+function animateTrucks() {
+  const trucksG = document.getElementById("map-trucks");
+  if (!trucksG) {
+    rafRunning = false;
+    return;
+  }
+  const dt = Math.min(1.2, (performance.now() - lastSnapshotAt) / 1000);
+  for (const truck of latestTrucks) {
+    const c = ROUTE_COORDS[truck.id];
+    const g = trucksG.querySelector(`g[data-truck-id="${truck.id}"]`);
+    if (!c || !g) continue;
+    const moving = truck.alert === "ON TIME" || truck.alert === "WILL BE LATE";
+    const speed = moving ? Number(truck.speed_pct_per_sec || 0) : 0;
+    const est = Math.min(100, Number(truck.progress) + speed * dt);
+    const tx = lerp(c.x1, c.x2, est);
+    const ty = lerp(c.y1, c.y2, est);
+    g.setAttribute("transform", `translate(${tx}, ${ty})`);
+    const label = g.querySelector("text.truck-label");
+    if (label) label.textContent = `${truck.id} (${est.toFixed(1)}%)`;
+  }
+  requestAnimationFrame(animateTrucks);
+}
+
+let routesInitialized = false;
+
 function renderMap(trucks) {
   const routesG = document.getElementById("map-routes");
   const dropsG = document.getElementById("map-drops");
   const trucksG = document.getElementById("map-trucks");
 
-  routesG.innerHTML = "";
-  dropsG.innerHTML = "";
-  trucksG.innerHTML = "";
+  if (!routesInitialized && trucks.length) {
+    routesG.innerHTML = "";
+    for (const truck of trucks) {
+      const c = ROUTE_COORDS[truck.id];
+      if (!c) continue;
 
+      routesG.appendChild(
+        svgEl("line", {
+          x1: c.x1,
+          y1: c.y1,
+          x2: c.x2,
+          y2: c.y2,
+          stroke: "#cbd5e1",
+          "stroke-width": 5,
+          "stroke-linecap": "round",
+        })
+      );
+
+      const originText = svgEl("text", {
+        x: c.x1,
+        y: c.y1 + c.labelOffsetY,
+        class: "route-label",
+        "text-anchor": "start",
+      });
+      originText.textContent = truck.origin;
+      routesG.appendChild(originText);
+
+      const destText = svgEl("text", {
+        x: c.x2,
+        y: c.y2 + c.labelOffsetY,
+        class: "route-label",
+        "text-anchor": "end",
+      });
+      destText.textContent = truck.destination;
+      routesG.appendChild(destText);
+    }
+    routesInitialized = true;
+  }
+
+  dropsG.innerHTML = "";
   for (const truck of trucks) {
     const c = ROUTE_COORDS[truck.id];
     if (!c) continue;
-
-    // Route corridor line
-    routesG.appendChild(
-      svgEl("line", {
-        x1: c.x1,
-        y1: c.y1,
-        x2: c.x2,
-        y2: c.y2,
-        stroke: "#cbd5e1",
-        "stroke-width": 5,
-        "stroke-linecap": "round",
-      })
-    );
-
-    // Origin & destination labels
-    const originText = svgEl("text", {
-      x: c.x1,
-      y: c.y1 + c.labelOffsetY,
-      class: "route-label",
-      "text-anchor": "start",
-    });
-    originText.textContent = truck.origin;
-    routesG.appendChild(originText);
-
-    const destText = svgEl("text", {
-      x: c.x2,
-      y: c.y2 + c.labelOffsetY,
-      class: "route-label",
-      "text-anchor": "end",
-    });
-    destText.textContent = truck.destination;
-    routesG.appendChild(destText);
 
     // Drop point markers for orders on this truck
     for (const dp of truck.drop_points) {
@@ -117,34 +194,30 @@ function renderMap(trucks) {
       );
     }
 
-    // Moving truck marker
+    // Update existing truck marker in place when alert hasn't changed (keeps pulse smooth)
     const tx = lerp(c.x1, c.x2, truck.progress);
     const ty = lerp(c.y1, c.y2, truck.progress);
-    const color = ALERT_COLORS[truck.alert] || "#334155";
+    const existing = trucksG.querySelector(`g[data-truck-id="${truck.id}"]`);
+    if (existing && existing.getAttribute("data-alert") === truck.alert) {
+      existing.setAttribute("transform", `translate(${tx}, ${ty})`);
+      const label = existing.querySelector("text.truck-label");
+      if (label) label.textContent = `${truck.id} (${Number(truck.progress).toFixed(1)}%)`;
+    } else {
+      const next = buildTruckGroup(truck, tx, ty, Number(truck.progress));
+      next.setAttribute("data-alert", truck.alert);
+      if (existing) {
+        trucksG.replaceChild(next, existing);
+      } else {
+        trucksG.appendChild(next);
+      }
+    }
+  }
 
-    const g = svgEl("g", { transform: `translate(${tx}, ${ty})` });
-    g.appendChild(
-      svgEl("rect", {
-        x: -14,
-        y: -10,
-        width: 28,
-        height: 20,
-        rx: 5,
-        fill: color,
-        stroke: "#ffffff",
-        "stroke-width": 2,
-      })
-    );
-    const tLabel = svgEl("text", {
-      x: 0,
-      y: -14,
-      "text-anchor": "middle",
-      class: "truck-label",
-    });
-    tLabel.textContent = `${truck.id} (${truck.progress}%)`;
-    g.appendChild(tLabel);
-
-    trucksG.appendChild(g);
+  latestTrucks = trucks;
+  lastSnapshotAt = performance.now();
+  if (!rafRunning) {
+    rafRunning = true;
+    requestAnimationFrame(animateTrucks);
   }
 }
 
@@ -153,9 +226,8 @@ let lastOrders = [];
 
 function logAgentAction(orderId, action) {
   const log = document.getElementById("action-log");
-  const time = new Date().toLocaleTimeString();
   const row = document.createElement("div");
-  row.textContent = time + " - " + orderId + ": " + action + " (approved by manager)";
+  row.textContent = new Date().toLocaleTimeString() + " - " + orderId + ": " + action + " (approved by manager)";
   if (log.querySelector("p")) {
     log.innerHTML = "";
   }
@@ -192,18 +264,18 @@ function renderOrders(allOrders) {
         ? `<span class="subtext">${escapeHtml(agentText)}</span>`
         : "";
       const agentButton = agentText
-        ? `<button class="pod-btn agent-btn" type="button" data-order-id="${o.id}" data-action="${escapeHtml(agentText)}">Approve agent action</button>`
+        ? `<button class="pod-btn agent-btn" type="button" data-order-id="${escapeHtml(o.id)}" data-action="${escapeHtml(agentText)}">Approve agent action</button>`
         : "";
       const canConfirm = !o.pod && o.truck_progress >= o.drop_point;
       const confirmButton = canConfirm
-        ? `<button class="pod-btn" type="button" data-order-id="${o.id}" data-truck-id="${o.truck_id}" data-progress="${o.truck_progress}">Confirm delivery</button>`
+        ? `<button class="pod-btn" type="button" data-order-id="${escapeHtml(o.id)}" data-truck-id="${escapeHtml(o.truck_id)}" data-progress="${o.truck_progress}">Confirm delivery</button>`
         : "";
 
       return `
         <tr class="${rowCls}">
-          <td><strong>${o.id}</strong></td>
-          <td>${o.truck_id}<span class="subtext">${o.truck_name}</span></td>
-          <td>${o.destination}</td>
+          <td><strong>${escapeHtml(o.id)}</strong></td>
+          <td>${escapeHtml(o.truck_id)}<span class="subtext">${escapeHtml(o.truck_name)}</span></td>
+          <td>${escapeHtml(o.destination)}</td>
           <td>${o.reams}</td>
           <td>
             <span>${o.truck_progress}% / drop ${o.drop_point}%</span>
@@ -211,9 +283,9 @@ function renderOrders(allOrders) {
               <div class="progress-fill" style="width: ${Math.min(100, (o.truck_progress / o.drop_point) * 100)}%"></div>
             </div>
           </td>
-          <td>${deadlineText}<span class="subtext">${o.reason}</span></td>
+          <td>${deadlineText}<span class="subtext">${escapeHtml(o.reason)}</span></td>
           <td>
-            <span class="badge badge-${cls}">${o.alert}</span>
+            <span class="badge badge-${cls}">${escapeHtml(o.alert)}</span>
             ${agentLine}
             ${agentButton}
             ${podText}
@@ -238,6 +310,28 @@ document.getElementById("search").addEventListener("input", function (event) {
   renderOrders(lastOrders);
 });
 
+function renderEvents(events) {
+  const list = document.getElementById("event-feed");
+  if (!list) return;
+  if (!events.length) {
+    list.innerHTML = '<li class="event-empty">Waiting for live events...</li>';
+    return;
+  }
+  list.innerHTML = events
+    .map((ev) => {
+      const cls = alertClass(ev.alert);
+      const timeText = new Date(ev.timestamp * 1000).toLocaleTimeString();
+      return `
+        <li class="event-item">
+          <span class="event-time">${timeText}</span>
+          <span class="badge badge-${cls}">${escapeHtml(ev.alert)}</span>
+          <span>${escapeHtml(ev.message)}</span>
+        </li>
+      `;
+    })
+    .join("");
+}
+
 function renderState(state) {
   for (const [key, val] of Object.entries(state.counts || {})) {
     const el = document.getElementById(`count-${key}`);
@@ -245,6 +339,7 @@ function renderState(state) {
   }
   renderMap(state.trucks || []);
   renderOrders(state.orders || []);
+  renderEvents(state.events || []);
   const stamp = new Date(state.server_time * 1000).toLocaleTimeString();
   document.getElementById("last-updated").textContent = `Updated ${stamp}`;
 }
@@ -252,8 +347,10 @@ function renderState(state) {
 function connectStream() {
   const pill = document.getElementById("sse-status");
   const source = new EventSource("/api/stream");
+  let lastMsgAt = performance.now();
 
   source.onopen = () => {
+    lastMsgAt = performance.now();
     pill.textContent = "LIVE";
     pill.className = "pill pill-live";
   };
@@ -261,6 +358,9 @@ function connectStream() {
   source.onmessage = (event) => {
     try {
       const state = JSON.parse(event.data);
+      lastMsgAt = performance.now();
+      pill.textContent = "LIVE";
+      pill.className = "pill pill-live";
       renderState(state);
     } catch (err) {
       console.error("Failed to parse SSE payload", err);
@@ -271,6 +371,14 @@ function connectStream() {
     pill.textContent = "RECONNECTING";
     pill.className = "pill pill-muted";
   };
+
+  setInterval(() => {
+    const ageSec = Math.floor((performance.now() - lastMsgAt) / 1000);
+    if (ageSec >= 3 && source.readyState === EventSource.OPEN) {
+      pill.textContent = `STALE (${ageSec}s)`;
+      pill.className = "pill pill-muted";
+    }
+  }, 1000);
 }
 
 document.getElementById("verify-btn").addEventListener("click", async () => {

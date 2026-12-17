@@ -31,7 +31,7 @@ class Broadcaster:
         self._subscribers: list[queue.Queue] = []
 
     def subscribe(self) -> queue.Queue:
-        q: queue.Queue = queue.Queue(maxsize=10)
+        q: queue.Queue = queue.Queue(maxsize=1)
         with self._lock:
             self._subscribers.append(q)
         return q
@@ -45,6 +45,10 @@ class Broadcaster:
         with self._lock:
             for q in list(self._subscribers):
                 try:
+                    q.get_nowait()
+                except queue.Empty:
+                    pass
+                try:
                     q.put_nowait("update")
                 except queue.Full:
                     pass
@@ -56,8 +60,15 @@ def create_app(db_path: str | None = None) -> Flask:
     target_db = db_path or DB_PATH
     app.config["DB_PATH"] = target_db
     broadcaster = Broadcaster()
+    events_lock = threading.Lock()
+    last_alerts: dict[str, str] = {}
+    live_events: list[dict] = []
 
     init_db(target_db)
+
+    def push_event(alert: str, message: str, ts: float) -> None:
+        live_events.insert(0, {"alert": alert, "message": message, "timestamp": ts})
+        del live_events[15:]
 
     def current_state(now: float | None = None) -> dict:
         ts = now if now is not None else time.time()
@@ -68,7 +79,19 @@ def create_app(db_path: str | None = None) -> Flask:
             deliveries = conn.execute("SELECT * FROM deliveries ORDER BY id ASC").fetchall()
         finally:
             conn.close()
-        return build_dashboard_state(trucks, orders, ts, deliveries)
+        state = build_dashboard_state(trucks, orders, ts, deliveries)
+        with events_lock:
+            for o in state["orders"]:
+                prev = last_alerts.get(o["id"])
+                if prev is not None and prev != o["alert"]:
+                    push_event(
+                        o["alert"],
+                        f"{o['id']} ({o['truck_id']}) -> {o['alert']}: {o['reason']}",
+                        ts,
+                    )
+                last_alerts[o["id"]] = o["alert"]
+            state["events"] = list(live_events)
+        return state
 
     @app.get("/")
     def index():
@@ -115,6 +138,9 @@ def create_app(db_path: str | None = None) -> Flask:
     @app.post("/api/reset")
     def api_reset():
         reset_db(target_db)
+        with events_lock:
+            last_alerts.clear()
+            live_events.clear()
         broadcaster.notify()
         return jsonify({"ok": True, "message": "Simulation state reset"})
 
@@ -143,16 +169,22 @@ def create_app(db_path: str | None = None) -> Flask:
         except (TypeError, ValueError):
             return jsonify({"ok": False, "error": "Invalid field types"}), 400
 
+        if not recipient:
+            return jsonify({"ok": False, "error": "Recipient name is required"}), 400
         if not math.isfinite(progress) or not math.isfinite(timestamp):
             return jsonify({"ok": False, "error": "Progress and timestamp must be finite numbers"}), 400
-        signature = sign_delivery(
-            truck_id,
-            order_id,
-            seq,
-            progress,
-            timestamp,
-            recipient,
-        )
+
+        if "signature" in payload and payload["signature"] is not None:
+            signature = str(payload["signature"])
+        else:
+            signature = sign_delivery(
+                truck_id,
+                order_id,
+                seq,
+                progress,
+                timestamp,
+                recipient,
+            )
 
         ok, status, message = record_delivery(
             order_id=order_id,
@@ -167,6 +199,8 @@ def create_app(db_path: str | None = None) -> Flask:
         if not ok:
             return jsonify({"ok": False, "error": message}), status
 
+        with events_lock:
+            push_event("DELIVERED", f"{order_id} ({truck_id}) POD signed by {recipient}", time.time())
         broadcaster.notify()
         return jsonify({"ok": True, "message": message}), 200
 

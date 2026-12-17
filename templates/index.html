@@ -101,9 +101,19 @@
         </div>
       </div>
     </section>
-    <section class="card">
+
+    <section class="card feed-card">
+      <div class="card-header">
+        <h2>Live Incident &amp; Delivery Feed</h2>
+        <span class="hint">Real-time alert transitions and signed POD events</span>
+      </div>
+      <ul id="event-feed" class="event-feed">
+        <li class="event-empty">Waiting for live events...</li>
+      </ul>
+    </section>
+      <section class="card">
       <div class="card-header"><h2>Dispatch Agent Action Log</h2><span class="hint">Agent recommends, manager approves, action is recorded</span></div>
-      <div id="action-log"><p class="hint">No actions yet. When a shipment enters SILENT, STALLED or WILL BE LATE, approve the agent action from its row.</p></div>
+      <div id="action-log"><p class="hint">No actions yet. Approve an agent action from a problem shipment row.</p></div>
     </section>
   </main>
 

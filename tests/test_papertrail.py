@@ -185,6 +185,11 @@ def test_signed_proof_of_delivery_and_tamper_detection(temp_db):
     assert pod_result["intact"] is True
     assert pod_result["total_entries"] == 1
 
+    # Recording a POD must not append a duplicate entry to the telemetry ledger
+    ledger_result = verify_ledger(temp_db)
+    assert ledger_result["intact"] is True
+    assert ledger_result["total_entries"] == 1
+
     conn = get_connection(temp_db)
     conn.execute(
         "UPDATE deliveries SET recipient = 'Tampered Receiver' WHERE order_id = 'ORD-101'"
@@ -216,3 +221,63 @@ def test_ledger_verification_and_tamper_detection(temp_db):
     res_tampered = verify_ledger(temp_db)
     assert res_tampered["intact"] is False
     assert res_tampered["broken_id"] == 2
+
+
+def test_wal_mode_and_realtime_state_fields(client):
+    test_client, db_file = client
+    conn = get_connection(db_file)
+    mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+    conn.close()
+    assert mode.lower() == "wal"
+
+    res = test_client.get("/api/state")
+    assert res.status_code == 200
+    data = res.get_json()
+    assert "events" in data
+    assert all("speed_pct_per_sec" in t for t in data["trucks"])
+
+
+def test_delivery_confirmation_verifies_client_signature(client):
+    test_client, _ = client
+    ts = time.time()
+    update_sig = sign_update("TRK-01", 1, 55.0, ts)
+    res_up = test_client.post(
+        "/api/update",
+        json={
+            "truck_id": "TRK-01",
+            "seq": 1,
+            "progress": 55.0,
+            "timestamp": ts,
+            "signature": update_sig,
+        },
+    )
+    assert res_up.status_code == 200
+
+    res_bad_pod = test_client.post(
+        "/api/delivery-confirmation",
+        json={
+            "order_id": "ORD-101",
+            "truck_id": "TRK-01",
+            "seq": 1,
+            "progress": 55.0,
+            "timestamp": ts,
+            "recipient": "Dock Lead",
+            "signature": "0" * 64,
+        },
+    )
+    assert res_bad_pod.status_code == 401
+
+    good_pod_sig = sign_delivery("TRK-01", "ORD-101", 1, 55.0, ts, "Dock Lead")
+    res_ok_pod = test_client.post(
+        "/api/delivery-confirmation",
+        json={
+            "order_id": "ORD-101",
+            "truck_id": "TRK-01",
+            "seq": 1,
+            "progress": 55.0,
+            "timestamp": ts,
+            "recipient": "Dock Lead",
+            "signature": good_pod_sig,
+        },
+    )
+    assert res_ok_pod.status_code == 200
