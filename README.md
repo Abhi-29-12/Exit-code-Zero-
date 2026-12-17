@@ -42,15 +42,17 @@ $env:PAPERTRAIL_SECRET = "your-secret-here"
 ## Architecture
 
 - `config.py`: Reads `PAPERTRAIL_SECRET`, derives per-truck HMAC keys, and defines the 3 Bengaluru trucks and 6 paper orders.
-- `db.py`: SQLite schema (`trucks`, `orders`, `ledger`), HMAC-SHA256 signature verification, sequence-based replay protection, and SHA-256 hash-chain verification.
+- `db.py`: SQLite schema (`trucks`, `orders`, `ledger`, `deliveries`, `inventory`), HMAC-SHA256 signature verification, sequence-based replay protection, and SHA-256 hash-chain verification.
 - `alerts.py`: Classifies each order (`SILENT >= 8s`, `STALLED >= 6s`, `WILL BE LATE`, `ON TIME`, `DELIVERED`) and sorts problem orders first.
-- `app.py`: Flask HTTP API (`/api/update`, `/api/verify`, `/api/reset`, `/api/state`) and SSE stream (`/api/stream`) with a 1-second tick so silence/stall timers update live.
-- `templates/index.html`, `static/style.css`, `static/app.js`: Live dashboard with KPI strip, inline SVG Bengaluru schematic map, problem-first order table, and history verification banner.
+- `app.py`: Flask HTTP API and SSE stream (`/api/stream`) with a 1-second tick so silence/stall timers update live.
+- `inventory.py`: Checkpoint 2 inventory predictor — projects stock cover, discounts unreliable incoming shipments, and recommends restocking before a shortage.
+- `copilot.py`: Dispatch co-pilot — rule-based recommendations per alert with manager approval and an action log.
+- `templates/`, `static/`: Live dashboard with KPI strip, real Leaflet Bengaluru street map (OpenStreetMap tiles), problem-first order table, driver GPS page (`/driver`), routes and new-shipment pages.
 - `simulator.py`: Sends signed 1-second truck updates for 30 seconds covering all alert states.
 - `tamper.py`: Modifies one `ledger` row in SQLite to demonstrate hash-chain tamper detection.
 - `Deliveries`: Provides signed proof-of-delivery receipts, a separate hash chain, and dashboard verification.
 
-## IEEE Project Contribution
+## Design Contribution
 
 PaperTrail combines live shipment-risk classification with authenticated telemetry and verifiable delivery records:
 
@@ -65,6 +67,7 @@ For this prototype, the server creates the POD signature after checking the truc
 ## Limitations & Next Steps
 
 - **Single-process SQLite & in-memory SSE**: Works great for a single-node demo; production would use PostgreSQL + Redis pub/sub for horizontal scaling.
-- **Schematic coordinates**: Uses straight-line Bengaluru corridors (`%` of route) rather than live road-snapped GPS polylines.
+- **Route coordinates**: Real Bengaluru map with corridor waypoints; routes are not road-snapped routing. Map tiles need internet.
 - **Proof of delivery**: Current POD is a server-issued, tamper-evident receipt tied to recent authenticated truck telemetry, not a recipient-signed receipt.
-- **Next steps**: Add driver mobile check-in, webhook/SMS notifications on `SILENT`/`STALLED`, and exportable signed proof-of-delivery receipts.
+- **Driver GPS**: The `/driver` phone page is not authenticated in this prototype; the server signs its updates. Production would authenticate the driver device.
+- **Next steps**: Webhook/SMS notifications on `SILENT`/`STALLED`, and exportable signed proof-of-delivery receipts.
