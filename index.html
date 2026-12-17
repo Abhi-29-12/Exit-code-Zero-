@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dunder Mifflin Shipment Tracker</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>Dunder Mifflin Shipment Tracker</h1>
+      <p>Real-time paper shipment tracking across branches</p>
+    </div>
+    <div class="live-badge">
+      <span class="live-dot"></span>
+      LIVE
+    </div>
+  </header>
+
+  <main>
+    <section class="kpis" id="kpis"></section>
+
+    <section class="toolbar">
+      <input id="search" type="text" placeholder="Search shipment ID, branch or customer...">
+      <select id="statusFilter">
+        <option value="All">All statuses</option>
+      </select>
+      <button id="agentBtn" type="button">Run Agent Check</button>
+      <button id="addBtn" type="button">+ New Shipment</button>
+    </section>
+
+    <section class="layout">
+      <div class="panel">
+        <h2>Shipments</h2>
+        <div id="shipmentList"></div>
+      </div>
+
+      <aside>
+        <div class="panel">
+          <h2>Shipment Details</h2>
+          <div id="details">
+            <p class="muted">Select a shipment to see its timeline.</p>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h2>Branch Network</h2>
+          <div id="branches"></div>
+        </div>
+
+        <div class="panel">
+          <h2>Agent Activity</h2>
+          <div id="agentLog"></div>
+        </div>
+      </aside>
+    </section>
+
+    <section class="panel">
+      <h2>Live Updates</h2>
+      <div id="liveFeed"></div>
+    </section>
+  </main>
+
+  <dialog id="addDialog">
+    <form method="dialog" id="addForm">
+      <h2>New Shipment</h2>
+      <label>
+        From branch
+        <input id="newFrom" required value="Scranton">
+      </label>
+      <label>
+        Customer / destination
+        <input id="newTo" required placeholder="Customer name, city">
+      </label>
+      <label>
+        Item
+        <input id="newItem" required placeholder="A4 Paper - 20 reams">
+      </label>
+      <div class="dialog-actions">
+        <button value="cancel" formnovalidate>Cancel</button>
+        <button id="saveShipment" value="default">Add Shipment</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
