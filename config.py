@@ -6,7 +6,10 @@ import os
 
 # Master secret read from environment, with a clearly marked demo default.
 MASTER_SECRET = os.environ.get("PAPERTRAIL_SECRET", "demo-papertrail-secret-change-in-prod")
-DB_PATH = os.environ.get("PAPERTRAIL_DB", "papertrail.db")
+DB_PATH = os.environ.get(
+    "PAPERTRAIL_DB",
+    "/tmp/papertrail.db" if os.environ.get("VERCEL") else "papertrail.db",
+)
 
 SILENT_SECONDS = 8.0
 STALLED_SECONDS = 6.0
