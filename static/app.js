@@ -6,6 +6,23 @@ const ALERT_COLORS = {
   "DELIVERED": "#1d4ed8",
 };
 
+const AGENT_ACTIONS = {
+  "SILENT": (o) =>
+    `Agent: call ${o.truck_id} driver now, check device/network, and prepare a backup truck for ${o.destination}.`,
+  "STALLED": (o) =>
+    `Agent: ask ${o.truck_id} driver for the blockage reason and reroute if there is no movement in 2 minutes.`,
+  "WILL BE LATE": (o) =>
+    `Agent: notify ${o.destination} about the delay now and prioritise this drop on ${o.truck_id}.`,
+};
+
+function agentRecommendation(order) {
+  const action = AGENT_ACTIONS[order.alert];
+  if (!action) {
+    return "";
+  }
+  return action(order);
+}
+
 // Fixed schematic coordinates for the 3 Bengaluru corridors
 const ROUTE_COORDS = {
   "TRK-01": { x1: 70, y1: 85, x2: 560, y2: 295, labelOffsetY: -12 },
@@ -151,7 +168,11 @@ function renderOrders(orders) {
       const podText = o.pod
         ? `<span class="subtext">Signed POD: ${escapeHtml(o.pod.recipient)}</span>`
         : "";
-      const canConfirm = o.alert !== "DELIVERED" && o.truck_progress >= o.drop_point;
+      const agentText = agentRecommendation(o);
+      const agentLine = agentText
+        ? `<span class="subtext">${escapeHtml(agentText)}</span>`
+        : "";
+      const canConfirm = !o.pod && o.truck_progress >= o.drop_point;
       const confirmButton = canConfirm
         ? `<button class="pod-btn" type="button" data-order-id="${o.id}" data-truck-id="${o.truck_id}" data-progress="${o.truck_progress}">Confirm delivery</button>`
         : "";
@@ -171,6 +192,7 @@ function renderOrders(orders) {
           <td>${deadlineText}<span class="subtext">${o.reason}</span></td>
           <td>
             <span class="badge badge-${cls}">${o.alert}</span>
+            ${agentLine}
             ${podText}
             ${confirmButton}
           </td>
