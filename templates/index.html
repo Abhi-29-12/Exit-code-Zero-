@@ -4,6 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PaperTrail — Live Paper Shipment Tracker</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+  />
   <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body>
@@ -17,7 +22,10 @@
     </div>
     <div class="actions">
       <span id="sse-status" class="pill pill-muted">CONNECTING</span>
-      <button id="verify-btn" class="btn btn-primary" type="button">Verify history</button>
+      <a href="/shipments/new" class="btn btn-primary nav-link">+ New Shipment</a>
+      <a href="/routes" class="btn btn-secondary nav-link">Truck Routes</a>
+      <a href="/driver" class="btn btn-secondary nav-link">Driver GPS</a>
+      <button id="verify-btn" class="btn btn-secondary" type="button">Verify history</button>
       <button id="reset-btn" class="btn btn-secondary" type="button">Reset</button>
     </div>
   </header>
@@ -51,21 +59,10 @@
     <section class="grid">
       <div class="card map-card">
         <div class="card-header">
-          <h2>Bengaluru Schematic Route Map</h2>
-          <span class="hint">Trucks coloured by worst active order alert</span>
+          <h2>Bengaluru Live Route Map</h2>
+          <span class="hint">Interactive street map &bull; Trucks coloured by worst active alert</span>
         </div>
-        <svg id="route-map" viewBox="0 0 640 360" class="schematic-svg" aria-label="Bengaluru schematic route map">
-          <defs>
-            <pattern id="grid-pattern" width="32" height="32" patternUnits="userSpaceOnUse">
-              <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#1e3446" stroke-width="0.8" />
-            </pattern>
-          </defs>
-          <rect width="640" height="360" fill="url(#grid-pattern)" rx="8" />
-          <text x="320" y="24" text-anchor="middle" class="map-city-label">BENGALURU CORRIDORS</text>
-          <g id="map-routes"></g>
-          <g id="map-drops"></g>
-          <g id="map-trucks"></g>
-        </svg>
+        <div id="route-map" class="leaflet-map" aria-label="Bengaluru live route map"></div>
         <div class="legend">
           <span><i class="swatch alert-SILENT"></i>SILENT</span>
           <span><i class="swatch alert-STALLED"></i>STALLED</span>
@@ -77,10 +74,20 @@
 
       <div class="card table-card">
         <div class="card-header">
-          <h2>Live Shipments</h2>
-          <input id="search" type="text" placeholder="Search order, truck, destination..." />
+          <h2 id="orders-heading">Live Shipments</h2>
           <span class="hint" id="last-updated">Waiting for stream...</span>
         </div>
+        <div class="search-bar">
+          <input
+            id="order-search"
+            type="text"
+            placeholder="Search Shipment ID (e.g. ORD-101)..."
+            aria-label="Search Shipment ID"
+          />
+          <button id="search-btn" class="btn btn-primary btn-sm" type="button">Lookup</button>
+          <button id="search-clear-btn" class="btn btn-secondary btn-sm" type="button">Clear</button>
+        </div>
+        <div id="shipment-detail" class="detail-box hidden"></div>
         <div class="table-wrap">
           <table>
             <thead>
@@ -123,8 +130,36 @@
         </ul>
       </div>
     </section>
+
+    <section class="card inventory-card">
+      <div class="card-header">
+        <h2>Paper Inventory Predictor &amp; Restock (CP2)</h2>
+        <span class="hint" id="inv-summary">Live burn-rate projection &amp; 1-click restock dispatch</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Hub / Client</th>
+              <th>Live Stock</th>
+              <th>Burn Rate</th>
+              <th>Incoming</th>
+              <th>Prediction</th>
+              <th>Restock</th>
+            </tr>
+          </thead>
+          <tbody id="inventory-body">
+            <tr><td colspan="6" class="empty">Loading inventory predictor...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
   </main>
 
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    crossorigin=""
+  ></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

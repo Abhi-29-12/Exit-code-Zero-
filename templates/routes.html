@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Truck Route Manager — PaperTrail</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo-dot"></div>
+      <div>
+        <h1>PaperTrail</h1>
+        <p class="subtitle">Truck Owner Route Assignment</p>
+      </div>
+    </div>
+    <div class="actions">
+      <a href="/" class="btn btn-secondary nav-link">&larr; Back to Dashboard</a>
+    </div>
+  </header>
+
+  <main class="container narrow-container">
+    <div id="route-banner" class="banner hidden"></div>
+
+    <section class="card">
+      <div class="card-header">
+        <h2>Assign Route to Truck</h2>
+        <span class="hint">Updates live map &amp; dispatch dashboard immediately</span>
+      </div>
+
+      <form id="route-form" class="shipment-form">
+        <div class="form-grid">
+          <label class="field">
+            <span>Truck ID</span>
+            <select name="truck_id" id="truck-id-select" required>
+              {% for truck in trucks %}
+              <option value="{{ truck.id }}" data-route="{{ truck.route_name }}">
+                {{ truck.id }} — {{ truck.name }} (Current: {{ truck.route_name }})
+              </option>
+              {% endfor %}
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Select Bengaluru Route</span>
+            <select name="route_name" id="route-select">
+              {% for r in routes %}
+              <option value="{{ r.route_name }}" data-origin="{{ r.origin }}" data-dest="{{ r.destination }}">
+                {{ r.route_name }}
+              </option>
+              {% endfor %}
+              <option value="__custom__">Custom Route...</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Origin Hub</span>
+            <input type="text" name="origin" id="origin-input" required />
+          </label>
+
+          <label class="field">
+            <span>Destination Hub</span>
+            <input type="text" name="destination" id="dest-input" required />
+          </label>
+        </div>
+
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">Assign Route to Truck</button>
+          <a href="/" class="btn btn-secondary nav-link">Cancel</a>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <script>
+    const truckSelect = document.getElementById("truck-id-select");
+    const routeSelect = document.getElementById("route-select");
+    const originInput = document.getElementById("origin-input");
+    const destInput = document.getElementById("dest-input");
+    const banner = document.getElementById("route-banner");
+
+    function syncRouteFields() {
+      const opt = routeSelect.selectedOptions[0];
+      if (!opt || opt.value === "__custom__") {
+        originInput.value = "";
+        destInput.value = "";
+        originInput.readOnly = false;
+        destInput.readOnly = false;
+      } else {
+        originInput.value = opt.dataset.origin || "";
+        destInput.value = opt.dataset.dest || "";
+        originInput.readOnly = true;
+        destInput.readOnly = true;
+      }
+    }
+
+    truckSelect.addEventListener("change", () => {
+      const currentRoute = truckSelect.selectedOptions[0]?.dataset.route;
+      const match = Array.from(routeSelect.options).find((o) => o.value === currentRoute);
+      routeSelect.value = match ? currentRoute : "__custom__";
+      syncRouteFields();
+    });
+
+    routeSelect.addEventListener("change", syncRouteFields);
+    syncRouteFields();
+
+    document.getElementById("route-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const isCustom = routeSelect.value === "__custom__";
+      const payload = {
+        truck_id: truckSelect.value,
+        route_name: isCustom ? `${originInput.value.trim()} -> ${destInput.value.trim()}` : routeSelect.value,
+        origin: originInput.value.trim(),
+        destination: destInput.value.trim(),
+      };
+
+      const res = await fetch("/api/trucks/route", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        banner.textContent = `UPDATED: ${data.message} — Redirecting to live dashboard...`;
+        banner.className = "banner ok";
+        setTimeout(() => { window.location.href = "/"; }, 900);
+      } else {
+        banner.textContent = `ERROR: ${data.error || "Could not update route"}`;
+        banner.className = "banner bad";
+      }
+    });
+  </script>
+</body>
+</html>

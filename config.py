@@ -37,6 +37,39 @@ TRUCKS = [
     },
 ]
 
+AVAILABLE_ROUTES = [
+    {
+        "route_name": "Peenya -> Electronic City",
+        "origin": "Peenya Industrial",
+        "destination": "Electronic City",
+    },
+    {
+        "route_name": "Yeshwanthpur -> Whitefield",
+        "origin": "Yeshwanthpur",
+        "destination": "Whitefield",
+    },
+    {
+        "route_name": "Kengeri -> Yelahanka",
+        "origin": "Kengeri",
+        "destination": "Yelahanka",
+    },
+    {
+        "route_name": "Silk Board -> Whitefield",
+        "origin": "Silk Board",
+        "destination": "Whitefield",
+    },
+    {
+        "route_name": "Majestic -> Kempegowda Airport",
+        "origin": "Majestic",
+        "destination": "Kempegowda Airport",
+    },
+    {
+        "route_name": "Electronic City -> Koramangala",
+        "origin": "Electronic City",
+        "destination": "Koramangala",
+    },
+]
+
 # 6 orders across the 3 trucks (each order has ID, truck, destination, reams, drop point %, deadline offset in seconds).
 INITIAL_ORDERS = [
     {
@@ -86,6 +119,52 @@ INITIAL_ORDERS = [
         "reams": 220,
         "drop_point": 90.0,
         "deadline_offset_sec": 24.0,
+    },
+]
+
+# Initial warehouse/client paper inventory for Checkpoint 2 (Inventory Predictor).
+INITIAL_INVENTORY = [
+    {
+        "hub": "Electronic City Phase 1",
+        "stock_reams": 220.0,
+        "burn_rate_per_sec": 6.0,
+        "reorder_point": 150.0,
+        "target_stock": 500.0,
+    },
+    {
+        "hub": "Hosur Road Print Hub",
+        "stock_reams": 320.0,
+        "burn_rate_per_sec": 5.0,
+        "reorder_point": 160.0,
+        "target_stock": 500.0,
+    },
+    {
+        "hub": "Indiranagar Press",
+        "stock_reams": 140.0,
+        "burn_rate_per_sec": 7.0,
+        "reorder_point": 180.0,
+        "target_stock": 550.0,
+    },
+    {
+        "hub": "Whitefield ITPL",
+        "stock_reams": 190.0,
+        "burn_rate_per_sec": 6.5,
+        "reorder_point": 200.0,
+        "target_stock": 600.0,
+    },
+    {
+        "hub": "Rajajinagar Print Co",
+        "stock_reams": 160.0,
+        "burn_rate_per_sec": 5.5,
+        "reorder_point": 150.0,
+        "target_stock": 450.0,
+    },
+    {
+        "hub": "Yelahanka Paper Depot",
+        "stock_reams": 240.0,
+        "burn_rate_per_sec": 5.0,
+        "reorder_point": 160.0,
+        "target_stock": 500.0,
     },
 ]
 

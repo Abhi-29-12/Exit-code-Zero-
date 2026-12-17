@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>New Shipment — PaperTrail</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo-dot"></div>
+      <div>
+        <h1>PaperTrail</h1>
+        <p class="subtitle">Create Paper Shipment Manifest</p>
+      </div>
+    </div>
+    <div class="actions">
+      <a href="/" class="btn btn-secondary nav-link">&larr; Back to Dashboard</a>
+    </div>
+  </header>
+
+  <main class="container narrow-container">
+    <div id="form-banner" class="banner hidden"></div>
+
+    <section class="card">
+      <div class="card-header">
+        <h2>Add New Shipment Details</h2>
+        <span class="hint">Dispatches immediately to live dashboard</span>
+      </div>
+
+      <form id="new-shipment-form" class="shipment-form">
+        <div class="form-grid">
+          <label class="field">
+            <span>Order ID (leave blank to auto-generate)</span>
+            <input type="text" name="order_id" placeholder="e.g. ORD-107" maxlength="24" />
+          </label>
+
+          <label class="field">
+            <span>Assigned Truck</span>
+            <select name="truck_id" required>
+              {% for truck in trucks %}
+              <option value="{{ truck.id }}">{{ truck.id }} — {{ truck.name }} ({{ truck.route_name }})</option>
+              {% endfor %}
+            </select>
+          </label>
+
+          <label class="field field-full">
+            <span>Drop Destination</span>
+            <input type="text" name="destination" placeholder="e.g. Koramangala Print Works" required />
+          </label>
+
+          <label class="field">
+            <span>Paper Quantity (Reams)</span>
+            <input type="number" name="reams" min="1" step="1" value="200" required />
+          </label>
+
+          <label class="field">
+            <span>Route Drop Point (%)</span>
+            <input type="number" name="drop_point" min="1" max="100" step="0.5" value="75" required />
+          </label>
+
+          <label class="field field-full">
+            <span>Delivery Deadline Window (seconds from now)</span>
+            <input type="number" name="deadline_offset_sec" min="5" step="1" value="25" required />
+          </label>
+        </div>
+
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">Create &amp; Dispatch Shipment</button>
+          <a href="/" class="btn btn-secondary nav-link">Cancel</a>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <script>
+    const form = document.getElementById("new-shipment-form");
+    const banner = document.getElementById("form-banner");
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(form);
+      const payload = {
+        order_id: fd.get("order_id"),
+        truck_id: fd.get("truck_id"),
+        destination: fd.get("destination"),
+        reams: Number(fd.get("reams")),
+        drop_point: Number(fd.get("drop_point")),
+        deadline_offset_sec: Number(fd.get("deadline_offset_sec")),
+      };
+
+      const res = await fetch("/api/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+
+      if (res.ok && data.ok) {
+        banner.textContent = `CREATED: ${data.message} — Redirecting to live dashboard...`;
+        banner.className = "banner ok";
+        setTimeout(() => { window.location.href = "/"; }, 900);
+      } else {
+        banner.textContent = `ERROR: ${data.error || "Could not create shipment"}`;
+        banner.className = "banner bad";
+      }
+    });
+  </script>
+</body>
+</html>

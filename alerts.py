@@ -80,6 +80,7 @@ def compute_order_status(order: dict, truck: dict, now: float) -> dict:
         "reams": order["reams"],
         "drop_point": drop_point,
         "truck_progress": round(progress, 1),
+        "tracking_off": bool(truck.get("tracking_off", 0)),
         "deadline_in_sec": round(seconds_to_deadline, 1),
         "alert": alert,
         "reason": reason,
@@ -127,6 +128,9 @@ def build_dashboard_state(
             truck_alert = worst["alert"]
         else:
             truck_alert = "ON TIME"
+        tracking_off = bool(truck.get("tracking_off", 0))
+        if tracking_off:
+            truck_alert = "SILENT"
 
         trucks_out.append(
             {
@@ -138,8 +142,11 @@ def build_dashboard_state(
                 "progress": round(float(truck["progress"]), 1),
                 "speed_pct_per_sec": round(float(truck["speed_pct_per_sec"]), 2),
                 "alert": truck_alert,
+                "tracking_off": tracking_off,
                 "last_seq": truck["last_seq"],
                 "last_latency_ms": round(float(truck.get("last_latency_ms", 0.0)), 1),
+                "lat": truck.get("live_lat"),
+                "lng": truck.get("live_lng"),
                 "since_update_sec": round(max(0.0, now - float(truck["last_update_at"])), 1),
                 "since_progress_sec": round(max(0.0, now - float(truck["last_progress_at"])), 1),
                 "drop_points": [

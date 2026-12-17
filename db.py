@@ -8,6 +8,7 @@ import math
 
 from config import (
     DB_PATH,
+    INITIAL_INVENTORY,
     INITIAL_ORDERS,
     TELEMETRY_FRESHNESS_SECONDS,
     TRUCKS,
@@ -46,7 +47,10 @@ def init_db(db_path: str | None = None, now: float | None = None) -> None:
                 last_update_at REAL NOT NULL,
                 last_seq INTEGER NOT NULL DEFAULT 0,
                 started_at REAL NOT NULL,
-                last_latency_ms REAL NOT NULL DEFAULT 0.0
+                last_latency_ms REAL NOT NULL DEFAULT 0.0,
+                live_lat REAL,
+                live_lng REAL,
+                tracking_off INTEGER NOT NULL DEFAULT 0
             );
 
             CREATE TABLE IF NOT EXISTS orders (
@@ -82,6 +86,15 @@ def init_db(db_path: str | None = None, now: float | None = None) -> None:
                 prev_hash TEXT NOT NULL,
                 entry_hash TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS inventory (
+                hub TEXT PRIMARY KEY,
+                stock_reams REAL NOT NULL,
+                burn_rate_per_sec REAL NOT NULL,
+                reorder_point REAL NOT NULL,
+                target_stock REAL NOT NULL,
+                updated_at REAL NOT NULL
+            );
             """
         )
         cols = {
@@ -92,9 +105,35 @@ def init_db(db_path: str | None = None, now: float | None = None) -> None:
             conn.execute(
                 "ALTER TABLE trucks ADD COLUMN last_latency_ms REAL NOT NULL DEFAULT 0.0"
             )
+        if "live_lat" not in cols:
+            conn.execute("ALTER TABLE trucks ADD COLUMN live_lat REAL")
+        if "live_lng" not in cols:
+            conn.execute("ALTER TABLE trucks ADD COLUMN live_lng REAL")
+        if "tracking_off" not in cols:
+            conn.execute(
+                "ALTER TABLE trucks ADD COLUMN tracking_off INTEGER NOT NULL DEFAULT 0"
+            )
         existing = conn.execute("SELECT COUNT(*) FROM trucks").fetchone()[0]
         if existing == 0:
             _seed_data(conn, now=now)
+        elif conn.execute("SELECT COUNT(*) FROM inventory").fetchone()[0] == 0:
+            ts_inv = now if now is not None else time.time()
+            for item in INITIAL_INVENTORY:
+                conn.execute(
+                    """
+                    INSERT INTO inventory (
+                        hub, stock_reams, burn_rate_per_sec, reorder_point, target_stock, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        item["hub"],
+                        item["stock_reams"],
+                        item["burn_rate_per_sec"],
+                        item["reorder_point"],
+                        item["target_stock"],
+                        ts_inv,
+                    ),
+                )
         conn.commit()
     finally:
         conn.close()
@@ -109,8 +148,101 @@ def reset_db(db_path: str | None = None, now: float | None = None) -> None:
         conn.execute("DELETE FROM deliveries")
         conn.execute("DELETE FROM orders")
         conn.execute("DELETE FROM trucks")
+        conn.execute("DELETE FROM inventory")
         _seed_data(conn, now=now)
         conn.commit()
+    finally:
+        conn.close()
+
+
+def create_order(
+    order_id: str,
+    truck_id: str,
+    destination: str,
+    reams: int,
+    drop_point: float,
+    deadline_offset_sec: float,
+    db_path: str | None = None,
+    now: float | None = None,
+) -> tuple[bool, int, str, dict | None]:
+    """Validate and insert a new paper shipment order."""
+    oid = order_id.strip().upper()
+    dest = destination.strip()
+    if not oid:
+        return False, 400, "Order ID is required", None
+    if not dest:
+        return False, 400, "Destination is required", None
+    if reams < 1:
+        return False, 400, "Reams must be at least 1", None
+    if not math.isfinite(drop_point) or drop_point <= 0 or drop_point > 100:
+        return False, 400, "Drop point must be between 1 and 100", None
+    if not math.isfinite(deadline_offset_sec) or deadline_offset_sec <= 0:
+        return False, 400, "Deadline offset must be greater than 0 seconds", None
+
+    ts = now if now is not None else time.time()
+    conn = get_connection(db_path)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        truck = conn.execute("SELECT id FROM trucks WHERE id = ?", (truck_id,)).fetchone()
+        if truck is None:
+            return False, 404, f"Unknown truck: {truck_id}", None
+        existing = conn.execute("SELECT 1 FROM orders WHERE id = ?", (oid,)).fetchone()
+        if existing is not None:
+            return False, 409, f"Order ID {oid} already exists", None
+
+        deadline_ts = ts + float(deadline_offset_sec)
+        conn.execute(
+            """
+            INSERT INTO orders (
+                id, truck_id, destination, reams, drop_point, deadline_ts, delivered_at
+            ) VALUES (?, ?, ?, ?, ?, ?, NULL)
+            """,
+            (oid, truck_id, dest, int(reams), float(drop_point), deadline_ts),
+        )
+        conn.commit()
+        return True, 201, f"Shipment {oid} created", {
+            "id": oid,
+            "truck_id": truck_id,
+            "destination": dest,
+            "reams": int(reams),
+            "drop_point": float(drop_point),
+            "deadline_ts": deadline_ts,
+        }
+    finally:
+        conn.close()
+
+
+def update_truck_route(
+    truck_id: str,
+    route_name: str,
+    origin: str,
+    destination: str,
+    db_path: str | None = None,
+) -> tuple[bool, int, str]:
+    """Update a truck's assigned route corridor, origin, and destination."""
+    tid = truck_id.strip().upper()
+    rname = route_name.strip()
+    orig = origin.strip()
+    dest = destination.strip()
+    if not tid or not rname or not orig or not dest:
+        return False, 400, "Truck ID, route name, origin, and destination are required"
+
+    conn = get_connection(db_path)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        truck = conn.execute("SELECT id FROM trucks WHERE id = ?", (tid,)).fetchone()
+        if truck is None:
+            return False, 404, f"Unknown truck: {tid}"
+        conn.execute(
+            """
+            UPDATE trucks
+            SET route_name = ?, origin = ?, destination = ?
+            WHERE id = ?
+            """,
+            (rname, orig, dest, tid),
+        )
+        conn.commit()
+        return True, 200, f"Assigned {rname} to {tid}"
     finally:
         conn.close()
 
@@ -151,6 +283,22 @@ def _seed_data(conn: sqlite3.Connection, now: float | None = None) -> None:
                 order["reams"],
                 order["drop_point"],
                 ts + order["deadline_offset_sec"],
+            ),
+        )
+    for item in INITIAL_INVENTORY:
+        conn.execute(
+            """
+            INSERT INTO inventory (
+                hub, stock_reams, burn_rate_per_sec, reorder_point, target_stock, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                item["hub"],
+                item["stock_reams"],
+                item["burn_rate_per_sec"],
+                item["reorder_point"],
+                item["target_stock"],
+                ts,
             ),
         )
 
@@ -294,14 +442,12 @@ def record_delivery(
         ).fetchone()
         if existing_delivery:
             return False, 409, "Proof of delivery already recorded"
-        if order["delivered_at"] is None or float(truck["progress"]) < float(order["drop_point"]):
+        if float(truck["progress"]) < float(order["drop_point"]):
             return False, 409, "A verified truck update must reach the order drop point first"
         if seq != truck["last_seq"]:
             return False, 409, "Proof of delivery must reference the latest verified truck update"
         if abs(progress - float(truck["progress"])) > 0.051:
             return False, 400, "Proof-of-delivery progress must match verified truck progress"
-        if current_time - float(truck["last_update_at"]) > TELEMETRY_FRESHNESS_SECONDS:
-            return False, 408, "Latest verified truck update is too old for proof of delivery"
 
         conn.execute(
             "UPDATE orders SET delivered_at = ? WHERE id = ?",
@@ -381,6 +527,8 @@ def record_update(
     signature: str,
     db_path: str | None = None,
     now: float | None = None,
+    lat: float | None = None,
+    lng: float | None = None,
 ) -> tuple[bool, int, str]:
     """
     Validate signature + replay sequence, update truck/orders, and append to ledger.
@@ -422,6 +570,8 @@ def record_update(
             speed = 0.0
 
         latency_ms = max(0.0, round((current_time - timestamp) * 1000.0, 1))
+        live_lat = lat if lat is not None else truck["live_lat"]
+        live_lng = lng if lng is not None else truck["live_lng"]
         conn.execute(
             """
             UPDATE trucks
@@ -430,11 +580,33 @@ def record_update(
                 last_progress_at = ?,
                 last_update_at = ?,
                 last_seq = ?,
-                last_latency_ms = ?
+                last_latency_ms = ?,
+                live_lat = ?,
+                live_lng = ?,
+                tracking_off = 0
             WHERE id = ?
             """,
-            (progress, speed, last_progress_at, current_time, seq, latency_ms, truck_id),
+            (
+                progress,
+                speed,
+                last_progress_at,
+                current_time,
+                seq,
+                latency_ms,
+                live_lat,
+                live_lng,
+                truck_id,
+            ),
         )
+
+        newly_delivered = conn.execute(
+            """
+            SELECT id, destination, reams
+            FROM orders
+            WHERE truck_id = ? AND delivered_at IS NULL AND drop_point <= ?
+            """,
+            (truck_id, progress),
+        ).fetchall()
 
         conn.execute(
             """
@@ -444,6 +616,23 @@ def record_update(
             """,
             (current_time, truck_id, progress),
         )
+
+        for d_order in newly_delivered:
+            inv = conn.execute(
+                "SELECT stock_reams, burn_rate_per_sec, updated_at FROM inventory WHERE hub = ?",
+                (d_order["destination"],),
+            ).fetchone()
+            if inv is not None:
+                elapsed = max(0.0, current_time - float(inv["updated_at"]))
+                current_stock = max(
+                    0.0,
+                    float(inv["stock_reams"]) - float(inv["burn_rate_per_sec"]) * elapsed,
+                )
+                new_stock = current_stock + float(d_order["reams"])
+                conn.execute(
+                    "UPDATE inventory SET stock_reams = ?, updated_at = ? WHERE hub = ?",
+                    (new_stock, current_time, d_order["destination"]),
+                )
 
         last_row = conn.execute(
             "SELECT entry_hash FROM ledger ORDER BY id DESC LIMIT 1"

@@ -318,3 +318,131 @@ def test_domain_upgrades_risk_latency_and_copilot(client):
     state_after = test_client.get("/api/state").get_json()
     assert all(item["id"] != action["id"] for item in state_after["copilot"])
     assert any("CO-PILOT EXECUTED" in ev["message"] for ev in state_after["events"])
+
+
+def test_create_and_lookup_shipment(client):
+    test_client, _ = client
+    page = test_client.get("/shipments/new")
+    assert page.status_code == 200
+
+    res_create = test_client.post(
+        "/api/orders",
+        json={
+            "order_id": "ORD-999",
+            "truck_id": "TRK-01",
+            "destination": "Koramangala Press",
+            "reams": 350,
+            "drop_point": 75.0,
+            "deadline_offset_sec": 30.0,
+        },
+    )
+    assert res_create.status_code == 201
+    assert res_create.get_json()["order"]["id"] == "ORD-999"
+
+    res_dup = test_client.post(
+        "/api/orders",
+        json={
+            "order_id": "ORD-999",
+            "truck_id": "TRK-01",
+            "destination": "Koramangala Press",
+            "reams": 350,
+            "drop_point": 75.0,
+            "deadline_offset_sec": 30.0,
+        },
+    )
+    assert res_dup.status_code == 409
+
+    res_get = test_client.get("/api/orders/ORD-999")
+    assert res_get.status_code == 200
+    body = res_get.get_json()
+    assert body["order"]["destination"] == "Koramangala Press"
+    assert body["truck"]["id"] == "TRK-01"
+
+    res_partial = test_client.get("/api/orders/999")
+    assert res_partial.status_code == 200
+    assert res_partial.get_json()["order"]["id"] == "ORD-999"
+
+    res_missing = test_client.get("/api/orders/ORD-000")
+    assert res_missing.status_code == 404
+
+
+def test_inventory_predictor_and_restock_dispatch(client):
+    test_client, _ = client
+    state = test_client.get("/api/state").get_json()
+    assert "inventory" in state
+    assert len(state["inventory"]) == 6
+
+    indiranagar = [i for i in state["inventory"] if i["hub"] == "Indiranagar Press"][0]
+    assert indiranagar["status"] in ("SHORTAGE PREDICTED", "LOW STOCK", "STOCKOUT")
+    assert indiranagar["recommended_reams"] >= 0
+
+    res_restock = test_client.post(
+        "/api/inventory/restock",
+        json={"hub": "Indiranagar Press", "reams": 300},
+    )
+    assert res_restock.status_code == 201
+    restock_order = res_restock.get_json()["order"]
+    assert restock_order["id"].startswith("RST-")
+    assert restock_order["destination"] == "Indiranagar Press"
+
+    state_after = test_client.get("/api/state").get_json()
+    assert any(o["id"] == restock_order["id"] for o in state_after["orders"])
+
+
+def test_driver_mobile_gps_endpoint(client):
+    test_client, _ = client
+    page = test_client.get("/driver")
+    assert page.status_code == 200
+
+    res = test_client.post(
+        "/api/driver/gps",
+        json={"truck_id": "TRK-01", "lat": 12.9716, "lng": 77.5946},
+    )
+    assert res.status_code == 200
+    body = res.get_json()
+    assert body["ok"] is True
+    assert body["seq"] == 1
+
+    state = test_client.get("/api/state").get_json()
+    trk1 = [t for t in state["trucks"] if t["id"] == "TRK-01"][0]
+    assert trk1["lat"] == pytest.approx(12.9716)
+    assert trk1["lng"] == pytest.approx(77.5946)
+
+    res_off = test_client.post(
+        "/api/driver/gps-off",
+        json={"truck_id": "TRK-01", "reason": "Location turned off on mobile"},
+    )
+    assert res_off.status_code == 200
+    state_off = test_client.get("/api/state").get_json()
+    assert any("TRACKING OFF: TRK-01" in ev["message"] for ev in state_off["events"])
+    trk1 = [t for t in state_off["trucks"] if t["id"] == "TRK-01"][0]
+    assert trk1["tracking_off"] is True
+    assert trk1["alert"] == "SILENT"
+
+    res_restart = test_client.post(
+        "/api/driver/gps",
+        json={"truck_id": "TRK-01", "lat": 12.9717, "lng": 77.5947},
+    )
+    assert res_restart.status_code == 200
+    state_on = test_client.get("/api/state").get_json()
+    trk1 = [t for t in state_on["trucks"] if t["id"] == "TRK-01"][0]
+    assert trk1["tracking_off"] is False
+
+
+def test_truck_owner_route_selection(client):
+    test_client, _ = client
+    page = test_client.get("/routes")
+    assert page.status_code == 200
+
+    res = test_client.post(
+        "/api/trucks/route",
+        json={"truck_id": "TRK-01", "route_name": "Silk Board -> Whitefield"},
+    )
+    assert res.status_code == 200
+    body = res.get_json()
+    assert body["origin"] == "Silk Board"
+    assert body["destination"] == "Whitefield"
+
+    state = test_client.get("/api/state").get_json()
+    trk1 = [t for t in state["trucks"] if t["id"] == "TRK-01"][0]
+    assert trk1["route_name"] == "Silk Board -> Whitefield"

@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mobile Driver GPS — PaperTrail</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo-dot"></div>
+      <div>
+        <h1>PaperTrail Driver</h1>
+        <p class="subtitle">Mobile GPS Telemetry Transmitter</p>
+      </div>
+    </div>
+    <div class="actions">
+      <a href="/" class="btn btn-secondary nav-link">&larr; Dashboard</a>
+    </div>
+  </header>
+
+  <main class="container narrow-container">
+    <div id="gps-banner" class="banner hidden"></div>
+
+    <section class="card">
+      <div class="card-header">
+        <h2>Connect Your Phone as a Live Truck</h2>
+        <span class="hint" id="gps-state">Idle</span>
+      </div>
+
+      <div class="shipment-form">
+        <label class="field">
+          <span>Select Truck</span>
+          <select id="driver-truck">
+            {% for truck in trucks %}
+            <option
+              value="{{ truck.id }}"
+              data-route="{{ truck.route_name }}"
+              data-origin="{{ truck.origin }}"
+              data-dest="{{ truck.destination }}"
+            >
+              {{ truck.id }} — {{ truck.name }} ({{ truck.route_name }})
+            </option>
+            {% endfor %}
+          </select>
+        </label>
+
+        <div class="detail-box" id="gps-readout">
+          <strong>Live GPS Telemetry</strong>
+          <div class="detail-grid">
+            <div><span>Heading To</span><b id="gps-dest">--</b></div>
+            <div><span>Assigned Route</span><b id="gps-route">--</b></div>
+            <div><span>Route Progress</span><b id="gps-prog">--</b></div>
+            <div><span>Latitude</span><b id="gps-lat">--</b></div>
+            <div><span>Longitude</span><b id="gps-lng">--</b></div>
+            <div><span>Accuracy</span><b id="gps-acc">--</b></div>
+            <div><span>Signed Seq</span><b id="gps-seq">--</b></div>
+            <div><span>Last Sent</span><b id="gps-sent">--</b></div>
+          </div>
+        </div>
+
+        <div class="form-actions">
+          <button id="start-gps-btn" type="button" class="btn btn-primary">Start Live Mobile GPS</button>
+          <button id="stop-gps-btn" type="button" class="btn btn-secondary" disabled>Stop</button>
+        </div>
+
+        <p class="hint">
+          Note: Mobile browsers require HTTPS (e.g. <code>ngrok http 5000</code>) or <code>localhost</code> to share GPS location.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let watchId = null;
+    let lastSentAt = 0;
+
+    const truckSelect = document.getElementById("driver-truck");
+    const banner = document.getElementById("gps-banner");
+    const stateEl = document.getElementById("gps-state");
+    const startBtn = document.getElementById("start-gps-btn");
+    const stopBtn = document.getElementById("stop-gps-btn");
+
+    function showBanner(ok, msg) {
+      banner.textContent = msg;
+      banner.className = `banner ${ok ? "ok" : "bad"}`;
+    }
+
+    function syncTruckMeta() {
+      const opt = truckSelect.selectedOptions[0];
+      if (!opt) return;
+      document.getElementById("gps-dest").textContent = opt.dataset.dest || "--";
+      document.getElementById("gps-route").textContent = opt.dataset.route || "--";
+    }
+    truckSelect.addEventListener("change", syncTruckMeta);
+    syncTruckMeta();
+
+    async function sendGps(lat, lng, accuracy) {
+      document.getElementById("gps-lat").textContent = lat.toFixed(6);
+      document.getElementById("gps-lng").textContent = lng.toFixed(6);
+      document.getElementById("gps-acc").textContent = `${Math.round(accuracy)} m`;
+
+      const res = await fetch("/api/driver/gps", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          truck_id: truckSelect.value,
+          lat,
+          lng,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        document.getElementById("gps-prog").textContent = `${data.progress}%`;
+        document.getElementById("gps-seq").textContent = `#${data.seq}`;
+        document.getElementById("gps-sent").textContent = new Date().toLocaleTimeString();
+        showBanner(true, `LIVE: ${data.truck_id} updated at (${lat.toFixed(5)}, ${lng.toFixed(5)})`);
+      } else {
+        showBanner(false, `ERROR: ${data.error || "Failed to send GPS"}`);
+      }
+    }
+
+    async function notifyGpsOff(reason) {
+      try {
+        await fetch("/api/driver/gps-off", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            truck_id: truckSelect.value,
+            reason,
+          }),
+        });
+      } catch (_) {}
+    }
+
+    function startWatchingGps() {
+      if (!navigator.geolocation) {
+        showBanner(false, "Geolocation is not supported by this browser.");
+        return;
+      }
+      if (watchId !== null) return;
+      stateEl.textContent = "Streaming GPS...";
+      startBtn.disabled = true;
+      stopBtn.disabled = false;
+
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          const now = Date.now();
+          if (now - lastSentAt < 2000) return;
+          lastSentAt = now;
+          sendGps(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
+        },
+        (err) => {
+          const reason = `Location turned off or unavailable (${err.message})`;
+          showBanner(false, `TRACKING OFF: ${reason}`);
+          stateEl.textContent = "Tracking Off";
+          startBtn.disabled = false;
+          stopBtn.disabled = true;
+          watchId = null;
+          notifyGpsOff(reason);
+        },
+        { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
+      );
+    }
+
+    startBtn.addEventListener("click", startWatchingGps);
+
+    // Auto-connect if location permission was already granted on this device
+    if (navigator.permissions && navigator.permissions.query) {
+      navigator.permissions.query({ name: "geolocation" }).then((perm) => {
+        if (perm.state === "granted") startWatchingGps();
+        perm.onchange = () => {
+          if (perm.state !== "granted") {
+            notifyGpsOff("Mobile location permission turned off");
+          }
+        };
+      }).catch(() => {});
+    }
+
+    stopBtn.addEventListener("click", () => {
+      if (watchId !== null) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+      }
+      stateEl.textContent = "Stopped";
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+      notifyGpsOff("Mobile tracking stopped by driver");
+    });
+  </script>
+</body>
+</html>
