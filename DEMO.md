@@ -33,11 +33,10 @@ manager the next action.
 
 - SDG 9 (Industry, Innovation and Infrastructure): resilient logistics
   infrastructure for small paper/print businesses.
-- SDG 11 (Sustainable Cities): fewer wasted trips across Bengaluru
-  corridors through early delay detection and rerouting.
-- SDG 13 (Climate Action): catching stalled and silent trucks early
-  cuts idle fuel burn and repeat delivery trips. We do not claim a
-  measured carbon number; the mechanism is fewer wasted kilometres.
+- SDG 12 (Responsible Consumption and Production): catching a failing
+  shipment before the deadline prevents the repeat trip - double fuel,
+  double time, paper stock in the wrong place. We do not claim we
+  measure carbon. We claim we prevent the repeat trip that causes it.
 
 ## Honest answers
 
@@ -47,3 +46,20 @@ manager the next action.
 - AI: rule-based dispatch agent today. The same alert states can feed
   an LLM or notification service next.
 - AI tools were used during the event as permitted by the rules.
+
+## Opening hook (say before starting the simulator)
+
+"Every tracking app answers: where is my shipment? That is the wrong
+question. The manager needs to know which shipment is in trouble and
+what to do in the next two minutes. PaperTrail sorts shipments by
+danger. Watch." Start simulator, pause 3 seconds, let it move.
+
+Memorable moment: Truck 3 goes silent. Count the seconds out loud.
+At 8 it flips to SILENT, jumps to the top, agent action appears.
+
+Tagline, once at that moment and once at the end:
+"A map shows you a dot. PaperTrail shows you a decision."
+
+Never say: AI-powered, blockchain, real-time GPS, carbon savings,
+scalable to millions. Always say: problem-first, signed telemetry,
+history cannot lie. One person talks, one person clicks.
