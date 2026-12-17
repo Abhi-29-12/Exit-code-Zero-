@@ -148,7 +148,26 @@ function renderMap(trucks) {
   }
 }
 
-function renderOrders(orders) {
+let searchQuery = "";
+let lastOrders = [];
+
+function logAgentAction(orderId, action) {
+  const log = document.getElementById("action-log");
+  const time = new Date().toLocaleTimeString();
+  const row = document.createElement("div");
+  row.textContent = time + " - " + orderId + ": " + action + " (approved by manager)";
+  if (log.querySelector("p")) {
+    log.innerHTML = "";
+  }
+  log.prepend(row);
+}
+
+function renderOrders(allOrders) {
+  lastOrders = allOrders;
+  const orders = allOrders.filter(function (o) {
+    const text = (o.id + " " + o.truck_id + " " + o.destination + " " + o.alert).toLowerCase();
+    return text.includes(searchQuery);
+  });
   const tbody = document.getElementById("orders-body");
   if (!orders.length) {
     tbody.innerHTML = '<tr><td colspan="7" class="empty">No orders found.</td></tr>';
@@ -172,6 +191,9 @@ function renderOrders(orders) {
       const agentLine = agentText
         ? `<span class="subtext">${escapeHtml(agentText)}</span>`
         : "";
+      const agentButton = agentText
+        ? `<button class="pod-btn agent-btn" type="button" data-order-id="${o.id}" data-action="${escapeHtml(agentText)}">Approve agent action</button>`
+        : "";
       const canConfirm = !o.pod && o.truck_progress >= o.drop_point;
       const confirmButton = canConfirm
         ? `<button class="pod-btn" type="button" data-order-id="${o.id}" data-truck-id="${o.truck_id}" data-progress="${o.truck_progress}">Confirm delivery</button>`
@@ -193,6 +215,7 @@ function renderOrders(orders) {
           <td>
             <span class="badge badge-${cls}">${o.alert}</span>
             ${agentLine}
+            ${agentButton}
             ${podText}
             ${confirmButton}
           </td>
@@ -200,7 +223,20 @@ function renderOrders(orders) {
       `;
     })
     .join("");
+
+  document.querySelectorAll(".agent-btn").forEach(function (button) {
+    button.addEventListener("click", function () {
+      logAgentAction(button.dataset.orderId, button.dataset.action);
+      button.textContent = "Action recorded";
+      button.disabled = true;
+    });
+  });
 }
+
+document.getElementById("search").addEventListener("input", function (event) {
+  searchQuery = event.target.value.toLowerCase();
+  renderOrders(lastOrders);
+});
 
 function renderState(state) {
   for (const [key, val] of Object.entries(state.counts || {})) {

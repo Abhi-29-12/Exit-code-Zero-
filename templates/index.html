@@ -77,7 +77,8 @@
 
       <div class="card table-card">
         <div class="card-header">
-          <h2>Live Shipments (6 Orders)</h2>
+          <h2>Live Shipments</h2>
+          <input id="search" type="text" placeholder="Search order, truck, destination..." />
           <span class="hint" id="last-updated">Waiting for stream...</span>
         </div>
         <div class="table-wrap">
@@ -99,6 +100,10 @@
           </table>
         </div>
       </div>
+    </section>
+    <section class="card">
+      <div class="card-header"><h2>Dispatch Agent Action Log</h2><span class="hint">Agent recommends, manager approves, action is recorded</span></div>
+      <div id="action-log"><p class="hint">No actions yet. When a shipment enters SILENT, STALLED or WILL BE LATE, approve the agent action from its row.</p></div>
     </section>
   </main>
 
