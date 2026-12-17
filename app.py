@@ -11,6 +11,7 @@ from flask import Flask, Response, jsonify, render_template, request
 
 from alerts import build_dashboard_state
 from config import DB_PATH
+from copilot import generate_recommendations
 from db import (
     get_connection,
     init_db,
@@ -54,15 +55,22 @@ class Broadcaster:
                     pass
 
 
+def create_broadcaster() -> Broadcaster:
+    """Return in-memory Broadcaster (swap for Redis Pub/Sub when REDIS_URL is set)."""
+    # Production scaling hook: if os.environ.get("REDIS_URL"), return RedisBroadcaster(...)
+    return Broadcaster()
+
+
 def create_app(db_path: str | None = None) -> Flask:
     """Create and configure the Flask application."""
     app = Flask(__name__)
     target_db = db_path or DB_PATH
     app.config["DB_PATH"] = target_db
-    broadcaster = Broadcaster()
+    broadcaster = create_broadcaster()
     events_lock = threading.Lock()
     last_alerts: dict[str, str] = {}
     live_events: list[dict] = []
+    approved_actions: set[str] = set()
 
     init_db(target_db)
 
@@ -91,6 +99,7 @@ def create_app(db_path: str | None = None) -> Flask:
                     )
                 last_alerts[o["id"]] = o["alert"]
             state["events"] = list(live_events)
+            state["copilot"] = generate_recommendations(state["orders"], approved_actions)
         return state
 
     @app.get("/")
@@ -141,8 +150,22 @@ def create_app(db_path: str | None = None) -> Flask:
         with events_lock:
             last_alerts.clear()
             live_events.clear()
+            approved_actions.clear()
         broadcaster.notify()
         return jsonify({"ok": True, "message": "Simulation state reset"})
+
+    @app.post("/api/copilot/approve")
+    def api_copilot_approve():
+        payload = request.get_json(silent=True) or {}
+        action_id = str(payload.get("action_id", "")).strip()
+        summary = str(payload.get("summary", "")).strip() or f"Approved {action_id}"
+        if not action_id:
+            return jsonify({"ok": False, "error": "Missing action_id"}), 400
+        with events_lock:
+            approved_actions.add(action_id)
+            push_event("ON TIME", f"CO-PILOT EXECUTED: {summary}", time.time())
+        broadcaster.notify()
+        return jsonify({"ok": True, "message": f"Executed: {summary}"}), 200
 
     @app.post("/api/delivery-confirmation")
     def api_delivery_confirmation():

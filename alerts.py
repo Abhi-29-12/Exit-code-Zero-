@@ -16,10 +16,14 @@ def compute_order_status(order: dict, truck: dict, now: float) -> dict:
     progress = float(truck["progress"])
     drop_point = float(order["drop_point"])
     deadline_ts = float(order["deadline_ts"])
+    elapsed = max(1.0, now - float(truck["started_at"]))
+    avg_speed = progress / elapsed
+    anomaly = None
 
     if order["delivered_at"] is not None or progress >= drop_point:
         alert = "DELIVERED"
         eta_delta = 0.0
+        delay_risk_pct = 0
         reason = "Dropped off"
     else:
         since_update = max(0.0, now - float(truck["last_update_at"]))
@@ -30,29 +34,40 @@ def compute_order_status(order: dict, truck: dict, now: float) -> dict:
         if since_update >= SILENT_SECONDS:
             alert = "SILENT"
             eta_delta = None
+            delay_risk_pct = 95
+            anomaly = "Telemetry blackout"
             reason = f"No signal for {since_update:.0f}s"
         elif since_progress >= STALLED_SECONDS:
             alert = "STALLED"
             eta_delta = None
+            delay_risk_pct = 85
+            anomaly = "Zero-velocity stall"
             reason = f"No movement for {since_progress:.0f}s"
         else:
+            if avg_speed > 1.0 and speed < (0.4 * avg_speed):
+                anomaly = "Sudden slowdown"
             # Estimate ETA from recent speed; if truck hasn't moved yet, use elapsed time check
             if speed > 0.0:
                 eta_ts = now + (remaining_pct / speed)
                 eta_delta = eta_ts - deadline_ts
                 if eta_ts > deadline_ts:
                     alert = "WILL BE LATE"
+                    delay_risk_pct = min(99, max(60, int(round(65 + eta_delta * 2))))
                     reason = f"ETA +{eta_delta:.0f}s past deadline"
                 else:
                     alert = "ON TIME"
+                    margin = deadline_ts - eta_ts
+                    delay_risk_pct = max(5, min(55, int(round(50 - margin * 3))))
                     reason = f"ETA {max(0.0, eta_ts - now):.0f}s"
             else:
                 eta_delta = None
                 if now > deadline_ts:
                     alert = "WILL BE LATE"
+                    delay_risk_pct = 90
                     reason = "Past deadline"
                 else:
                     alert = "ON TIME"
+                    delay_risk_pct = 15
                     reason = "Starting route"
 
     seconds_to_deadline = deadline_ts - now
@@ -71,6 +86,8 @@ def compute_order_status(order: dict, truck: dict, now: float) -> dict:
         "is_problem": alert in ("SILENT", "STALLED", "WILL BE LATE"),
         "priority": ALERT_PRIORITY[alert],
         "eta_delta_sec": round(eta_delta, 1) if eta_delta is not None else None,
+        "delay_risk_pct": delay_risk_pct,
+        "anomaly": anomaly,
     }
 
 
@@ -122,6 +139,7 @@ def build_dashboard_state(
                 "speed_pct_per_sec": round(float(truck["speed_pct_per_sec"]), 2),
                 "alert": truck_alert,
                 "last_seq": truck["last_seq"],
+                "last_latency_ms": round(float(truck.get("last_latency_ms", 0.0)), 1),
                 "since_update_sec": round(max(0.0, now - float(truck["last_update_at"])), 1),
                 "since_progress_sec": round(max(0.0, now - float(truck["last_progress_at"])), 1),
                 "drop_points": [

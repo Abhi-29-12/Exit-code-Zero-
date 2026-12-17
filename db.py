@@ -45,7 +45,8 @@ def init_db(db_path: str | None = None, now: float | None = None) -> None:
                 last_progress_at REAL NOT NULL,
                 last_update_at REAL NOT NULL,
                 last_seq INTEGER NOT NULL DEFAULT 0,
-                started_at REAL NOT NULL
+                started_at REAL NOT NULL,
+                last_latency_ms REAL NOT NULL DEFAULT 0.0
             );
 
             CREATE TABLE IF NOT EXISTS orders (
@@ -83,6 +84,14 @@ def init_db(db_path: str | None = None, now: float | None = None) -> None:
             );
             """
         )
+        cols = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(trucks)").fetchall()
+        }
+        if "last_latency_ms" not in cols:
+            conn.execute(
+                "ALTER TABLE trucks ADD COLUMN last_latency_ms REAL NOT NULL DEFAULT 0.0"
+            )
         existing = conn.execute("SELECT COUNT(*) FROM trucks").fetchone()[0]
         if existing == 0:
             _seed_data(conn, now=now)
@@ -412,6 +421,7 @@ def record_update(
             # No progress made; if stalled, reflect 0 instant speed when stalled threshold nears
             speed = 0.0
 
+        latency_ms = max(0.0, round((current_time - timestamp) * 1000.0, 1))
         conn.execute(
             """
             UPDATE trucks
@@ -419,10 +429,11 @@ def record_update(
                 speed_pct_per_sec = ?,
                 last_progress_at = ?,
                 last_update_at = ?,
-                last_seq = ?
+                last_seq = ?,
+                last_latency_ms = ?
             WHERE id = ?
             """,
-            (progress, speed, last_progress_at, current_time, seq, truck_id),
+            (progress, speed, last_progress_at, current_time, seq, latency_ms, truck_id),
         )
 
         conn.execute(

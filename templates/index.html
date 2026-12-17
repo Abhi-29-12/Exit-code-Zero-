@@ -57,7 +57,7 @@
         <svg id="route-map" viewBox="0 0 640 360" class="schematic-svg" aria-label="Bengaluru schematic route map">
           <defs>
             <pattern id="grid-pattern" width="32" height="32" patternUnits="userSpaceOnUse">
-              <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#e2e8f0" stroke-width="0.7" />
+              <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#1e3446" stroke-width="0.8" />
             </pattern>
           </defs>
           <rect width="640" height="360" fill="url(#grid-pattern)" rx="8" />
@@ -102,18 +102,26 @@
       </div>
     </section>
 
-    <section class="card feed-card">
-      <div class="card-header">
-        <h2>Live Incident &amp; Delivery Feed</h2>
-        <span class="hint">Real-time alert transitions and signed POD events</span>
+    <section class="grid-bottom">
+      <div class="card copilot-card">
+        <div class="card-header">
+          <h2>AI Dispatch Co-Pilot</h2>
+          <span class="hint">Automated triage &amp; 1-click mitigation</span>
+        </div>
+        <div id="copilot-list" class="copilot-list">
+          <p class="event-empty">All routes nominal. Co-Pilot standing by...</p>
+        </div>
       </div>
-      <ul id="event-feed" class="event-feed">
-        <li class="event-empty">Waiting for live events...</li>
-      </ul>
-    </section>
-      <section class="card">
-      <div class="card-header"><h2>Dispatch Agent Action Log</h2><span class="hint">Agent recommends, manager approves, action is recorded</span></div>
-      <div id="action-log"><p class="hint">No actions yet. Approve an agent action from a problem shipment row.</p></div>
+
+      <div class="card feed-card">
+        <div class="card-header">
+          <h2>Live Incident &amp; Delivery Feed</h2>
+          <span class="hint" id="net-health">Telemetry latency: -- ms</span>
+        </div>
+        <ul id="event-feed" class="event-feed">
+          <li class="event-empty">Waiting for live events...</li>
+        </ul>
+      </div>
     </section>
   </main>
 

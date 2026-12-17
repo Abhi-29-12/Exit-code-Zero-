@@ -281,3 +281,40 @@ def test_delivery_confirmation_verifies_client_signature(client):
         },
     )
     assert res_ok_pod.status_code == 200
+
+
+def test_domain_upgrades_risk_latency_and_copilot(client):
+    test_client, _ = client
+    ts = time.time() - 0.12  # 120ms simulated network latency
+    sig = sign_update("TRK-02", 1, 0.1, ts)
+    res_up = test_client.post(
+        "/api/update",
+        json={
+            "truck_id": "TRK-02",
+            "seq": 1,
+            "progress": 0.1,
+            "timestamp": ts,
+            "signature": sig,
+        },
+    )
+    assert res_up.status_code == 200
+
+    state = test_client.get("/api/state").get_json()
+    trk2 = [t for t in state["trucks"] if t["id"] == "TRK-02"][0]
+    assert trk2["last_latency_ms"] >= 100.0
+
+    ord103 = [o for o in state["orders"] if o["id"] == "ORD-103"][0]
+    assert ord103["alert"] == "WILL BE LATE"
+    assert ord103["delay_risk_pct"] >= 60
+
+    assert len(state["copilot"]) >= 1
+    action = state["copilot"][0]
+    res_app = test_client.post(
+        "/api/copilot/approve",
+        json={"action_id": action["id"], "summary": "Test action"},
+    )
+    assert res_app.status_code == 200
+
+    state_after = test_client.get("/api/state").get_json()
+    assert all(item["id"] != action["id"] for item in state_after["copilot"])
+    assert any("CO-PILOT EXECUTED" in ev["message"] for ev in state_after["events"])

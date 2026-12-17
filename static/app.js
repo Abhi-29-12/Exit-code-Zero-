@@ -6,23 +6,6 @@ const ALERT_COLORS = {
   "DELIVERED": "#1d4ed8",
 };
 
-const AGENT_ACTIONS = {
-  "SILENT": (o) =>
-    `Agent: call ${o.truck_id} driver now, check device/network, and prepare a backup truck for ${o.destination}.`,
-  "STALLED": (o) =>
-    `Agent: ask ${o.truck_id} driver for the blockage reason and reroute if there is no movement in 2 minutes.`,
-  "WILL BE LATE": (o) =>
-    `Agent: notify ${o.destination} about the delay now and prioritise this drop on ${o.truck_id}.`,
-};
-
-function agentRecommendation(order) {
-  const action = AGENT_ACTIONS[order.alert];
-  if (!action) {
-    return "";
-  }
-  return action(order);
-}
-
 // Fixed schematic coordinates for the 3 Bengaluru corridors
 const ROUTE_COORDS = {
   "TRK-01": { x1: 70, y1: 85, x2: 560, y2: 295, labelOffsetY: -12 },
@@ -146,7 +129,7 @@ function renderMap(trucks) {
           y1: c.y1,
           x2: c.x2,
           y2: c.y2,
-          stroke: "#cbd5e1",
+          stroke: "#3b5266",
           "stroke-width": 5,
           "stroke-linecap": "round",
         })
@@ -224,16 +207,6 @@ function renderMap(trucks) {
 let searchQuery = "";
 let lastOrders = [];
 
-function logAgentAction(orderId, action) {
-  const log = document.getElementById("action-log");
-  const row = document.createElement("div");
-  row.textContent = new Date().toLocaleTimeString() + " - " + orderId + ": " + action + " (approved by manager)";
-  if (log.querySelector("p")) {
-    log.innerHTML = "";
-  }
-  log.prepend(row);
-}
-
 function renderOrders(allOrders) {
   lastOrders = allOrders;
   const orders = allOrders.filter(function (o) {
@@ -259,17 +232,12 @@ function renderOrders(allOrders) {
       const podText = o.pod
         ? `<span class="subtext">Signed POD: ${escapeHtml(o.pod.recipient)}</span>`
         : "";
-      const agentText = agentRecommendation(o);
-      const agentLine = agentText
-        ? `<span class="subtext">${escapeHtml(agentText)}</span>`
-        : "";
-      const agentButton = agentText
-        ? `<button class="pod-btn agent-btn" type="button" data-order-id="${escapeHtml(o.id)}" data-action="${escapeHtml(agentText)}">Approve agent action</button>`
-        : "";
       const canConfirm = !o.pod && o.truck_progress >= o.drop_point;
       const confirmButton = canConfirm
         ? `<button class="pod-btn" type="button" data-order-id="${escapeHtml(o.id)}" data-truck-id="${escapeHtml(o.truck_id)}" data-progress="${o.truck_progress}">Confirm delivery</button>`
         : "";
+
+      const riskText = `Risk ${o.delay_risk_pct ?? 0}%${o.anomaly ? " • " + o.anomaly : ""}`;
 
       return `
         <tr class="${rowCls}">
@@ -286,8 +254,7 @@ function renderOrders(allOrders) {
           <td>${deadlineText}<span class="subtext">${escapeHtml(o.reason)}</span></td>
           <td>
             <span class="badge badge-${cls}">${escapeHtml(o.alert)}</span>
-            ${agentLine}
-            ${agentButton}
+            <span class="risk-tag">${escapeHtml(riskText)}</span>
             ${podText}
             ${confirmButton}
           </td>
@@ -295,14 +262,6 @@ function renderOrders(allOrders) {
       `;
     })
     .join("");
-
-  document.querySelectorAll(".agent-btn").forEach(function (button) {
-    button.addEventListener("click", function () {
-      logAgentAction(button.dataset.orderId, button.dataset.action);
-      button.textContent = "Action recorded";
-      button.disabled = true;
-    });
-  });
 }
 
 document.getElementById("search").addEventListener("input", function (event) {
@@ -332,6 +291,33 @@ function renderEvents(events) {
     .join("");
 }
 
+function renderCopilot(items) {
+  const container = document.getElementById("copilot-list");
+  if (!container) return;
+  if (!items.length) {
+    container.innerHTML = '<p class="event-empty">All routes nominal. Co-Pilot standing by...</p>';
+    return;
+  }
+  container.innerHTML = items
+    .map(
+      (item) => `
+      <div class="copilot-item">
+        <div>
+          <strong>[${escapeHtml(item.severity)}] ${escapeHtml(item.diagnosis)}</strong>
+          <p>${escapeHtml(item.suggested_action)}</p>
+        </div>
+        <button
+          class="copilot-btn"
+          type="button"
+          data-action-id="${escapeHtml(item.id)}"
+          data-summary="${escapeHtml(item.order_id + " — " + item.action_label)}"
+        >${escapeHtml(item.action_label)}</button>
+      </div>
+    `
+    )
+    .join("");
+}
+
 function renderState(state) {
   for (const [key, val] of Object.entries(state.counts || {})) {
     const el = document.getElementById(`count-${key}`);
@@ -340,6 +326,15 @@ function renderState(state) {
   renderMap(state.trucks || []);
   renderOrders(state.orders || []);
   renderEvents(state.events || []);
+  renderCopilot(state.copilot || []);
+
+  const latencies = (state.trucks || []).map((t) => Number(t.last_latency_ms || 0));
+  const avgLat = latencies.length
+    ? (latencies.reduce((a, b) => a + b, 0) / latencies.length).toFixed(1)
+    : "--";
+  const netEl = document.getElementById("net-health");
+  if (netEl) netEl.textContent = `Avg telemetry latency: ${avgLat} ms`;
+
   const stamp = new Date(state.server_time * 1000).toLocaleTimeString();
   document.getElementById("last-updated").textContent = `Updated ${stamp}`;
 }
@@ -430,6 +425,19 @@ document.getElementById("orders-body").addEventListener("click", async (event) =
     ? `SIGNED POD: ${data.message}`
     : `ALERT: ${data.error}`;
   banner.className = `banner ${data.ok ? "ok" : "bad"}`;
+});
+
+document.getElementById("copilot-list").addEventListener("click", async (event) => {
+  const button = event.target.closest(".copilot-btn");
+  if (!button) return;
+  await fetch("/api/copilot/approve", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      action_id: button.dataset.actionId,
+      summary: button.dataset.summary,
+    }),
+  });
 });
 
 connectStream();
